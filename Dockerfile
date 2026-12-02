@@ -1,18 +1,18 @@
 # -------- Web build stage --------
-FROM node:__NODE_VERSION__-alpine AS web-builder
+FROM node:22-alpine AS web-builder
 
 WORKDIR /app
 
 # Install deps and build
-COPY package.json ./
-RUN npm install --prefer-offline --no-audit
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 
 # Build the app
 RUN npm run build
 
 # -------- API image (FastAPI/Uvicorn) --------
-FROM python:__PYTHON_VERSION__-slim AS api
+FROM python:3.12-slim AS api
 
 WORKDIR /app
 COPY server/requirements.txt ./
@@ -37,7 +37,7 @@ COPY nginx/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 3099
 
 # -------- Platform image (single container for k8s) --------
-FROM python:__PYTHON_VERSION__-slim AS platform
+FROM python:3.12-slim AS platform
 
 WORKDIR /app
 COPY server/requirements.txt ./

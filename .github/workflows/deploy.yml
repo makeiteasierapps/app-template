@@ -3,8 +3,6 @@ name: Build and Deploy __PROJECT_NAME__
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -18,19 +16,19 @@ jobs:
   build-and-push:
     name: Build & Push Container
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
     outputs:
       image_tag: ${{ steps.vars.outputs.image_tag }}
-
     steps:
       - uses: actions/checkout@v4
 
       - name: Determine image tag
         id: vars
-        run: echo "image_tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image_tag=${{ github.sha }}" >> $GITHUB_OUTPUT
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -51,10 +49,11 @@ jobs:
             type=sha,format=long,prefix=
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build and push (platform target)
+      - name: Build and push
         uses: docker/build-push-action@v5
         with:
           context: .
+          file: Dockerfile
           target: platform
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -63,40 +62,58 @@ jobs:
           cache-to: type=gha,mode=max
 
   update-gitops:
-    name: Update GitOps Image Tag
-    needs: build-and-push
+    name: Deploy to Production
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-
+    needs: build-and-push
+    environment: production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
-      - name: Update GitOps deployment manifest
-        uses: actions/github-script@v7
+      - name: Checkout GitOps repo
+        uses: actions/checkout@v4
         with:
-          github-token: ${{ secrets.GITOPS_TOKEN }}
-          script: |
-            const owner = 'makeiteasierapps';
-            const repo = 'gitops';
-            const appName = context.repo.repo;
-            const path = `apps/${appName}/deployment.yaml`;
-            const sha = context.sha;
-            const newImage = `ghcr.io/${context.repo.owner}/${context.repo.repo}:${sha}`;
+          repository: makeiteasierapps/gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
 
-            // Get current file
-            const { data: file } = await github.rest.repos.getContent({
-              owner, repo, path, ref: 'main'
-            });
-            let content = Buffer.from(file.content, 'base64').toString('utf-8');
+      - name: Update production image tag
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          FILE: gitops/apps/__PROJECT_NAME__/deployment.yaml
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys
+          path = os.environ["FILE"]
+          image = os.environ["IMAGE"]
+          tag = os.environ["IMAGE_TAG"]
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
 
-            // Replace image line
-            content = content.replace(
-              /image: .+/,
-              `image: ${newImage}`
-            );
+          already_set = rf"^\s*image:\s*{re.escape(image)}:{re.escape(tag)}\s*$"
+          if re.search(already_set, content, flags=re.MULTILINE):
+              print(f"Image tag already set to {tag}, skipping update")
+              sys.exit(0)
 
-            // Commit update
-            await github.rest.repos.createOrUpdateFileContents({
-              owner, repo, path,
-              message: `deploy: ${appName} @ ${sha.substring(0, 7)}`,
-              content: Buffer.from(content).toString('base64'),
-              sha: file.sha,
-            });
+          pattern = rf"(^\s*image:\s*{re.escape(image)})(?::[^\s]+)?\s*$"
+          new = re.sub(pattern, rf"\1:{tag}", content, flags=re.MULTILINE)
+          if new == content:
+              raise SystemExit(f"No image line found in {path}")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(new)
+          print(f"Updated production image tag to {tag}")
+          PY
+
+      - name: Commit and push
+        run: |
+          cd gitops
+          if git diff --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apps/__PROJECT_NAME__/deployment.yaml
+          git commit -m "deploy(__PROJECT_NAME__): ${{ needs.build-and-push.outputs.image_tag }}"
+          git push origin main

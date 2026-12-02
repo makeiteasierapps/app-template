@@ -63,17 +63,21 @@ docker compose up --build
 
 ## Deploying to the Platform
 
+Kubernetes runs one container: the `platform` image, listening on port 8000.
+
 ### One-time setup (per app)
 
-1. **Add a `GITOPS_TOKEN` secret** to your GitHub repo (Settings → Secrets → Actions). Use a PAT with `repo` scope on the `makeiteasierapps/gitops` repo.
-2. **Create the app in Observatory** (Deploy UI):
+1. **Create the app in Observatory** (Deploy UI):
    - Generates Kubernetes manifests in the gitops repo (`apps/<app-name>/`)
-   - Creates the AWS Secrets Manager secret for env vars (`apps/<app-name>/production`)
+   - Commits an age-encrypted env Secret at `clusters/primary/apps/secrets/<app-name>-env.yaml`
    - Creates the DNS record pointing to the cluster ingress
+2. **Store `GITOPS_TOKEN`** on the app repo’s GitHub Actions environment named `production`. Limit that environment’s deployment branches to `main`. The token is a fine-grained PAT for `makeiteasierapps/gitops` only, with Contents read and write.
 
 ### Ongoing deploys
 
-Push to `main` → GitHub Actions builds the `platform` Dockerfile target → pushes to GHCR → updates the image tag in the gitops repo → Flux deploys within ~1 minute.
+A push to `main` builds the `platform` Dockerfile target, pushes `ghcr.io/makeiteasierapps/<app>:<full-commit-sha>` to GHCR, and updates only that image line in `gitops/apps/<app>/deployment.yaml`. Flux rolls out the new image within about a minute. Pull requests do not build the image or update gitops.
+
+The same push also publishes `latest` on GHCR. The tag written to gitops is the full commit SHA.
 
 ---
 
@@ -152,29 +156,29 @@ The same three env vars are used everywhere — only the values differ:
 | Environment | `MONGO_URI` | `MONGO_USERNAME` / `MONGO_PASSWORD` | Source |
 |-------------|-------------|-------------------------------------|--------|
 | Local dev | `mongodb://localhost:27017` | `dev` / `dev` | `server/.env` |
-| Production | `mongodb://mongo-svc.mongodb.svc.cluster.local:27017/admin` | `admin` / *(auto-seeded)* | Platform injects via ExternalSecret |
+| Production | `mongodb://mongo-svc.mongodb.svc.cluster.local:27017/admin` | app name / dedicated Secret | Deployment env plus the age-encrypted password Secret |
 
-When deploying via Observatory, check **"Needs MongoDB"** to have the platform inject these automatically.
+When deploying via Observatory, check **"Needs MongoDB"**. `MONGO_USERNAME` is the app name. `MONGO_PASSWORD` is a new random value in the age-encrypted env Secret. The MongoDB user for the app still has to be added before the app can authenticate.
 
 ---
 
 ## Environment Variables
 
-App environment variables in production are managed via AWS Secrets Manager:
+Production env vars are age-encrypted in gitops and applied by Flux:
 
-1. **Secret path**: `apps/<app-name>/production`
-2. **Synced to Kubernetes** via `ExternalSecret` → creates a `<app-name>-env` Secret
+1. **Secret file**: `clusters/primary/apps/secrets/<app-name>-env.yaml`
+2. **Applied by Flux** as the Kubernetes Secret `<app-name>-env`
 3. **Injected into the pod** via `envFrom` in the Deployment manifest
 
-You can manage env vars through the Observatory App Settings UI or directly in AWS Secrets Manager.
+Set them in Observatory → **Apps** → the app → **Settings** → **Environment Variables**. **Save & apply** commits the encrypted Secret and rolls the pods.
 
 ---
 
 ## Secrets Flow
 
 ```
-AWS Secrets Manager (apps/<app>/production)
-    ↓ ExternalSecret (refreshInterval: 1h)
+Age-encrypted Secret (clusters/primary/apps/secrets/<app>-env.yaml)
+    ↓ Flux decrypts and applies
 Kubernetes Secret (<app>-env)
     ↓ envFrom
 Pod environment variables
