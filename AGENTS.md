@@ -2,6 +2,16 @@
 
 This template is the default starting point for platform apps. Aim to keep it production-ready, simple to adopt, and aligned with platform deployment flows.
 
+## Installed skills
+
+New apps copied from this template include these skills under `.agents/skills/`:
+
+- `multi-stage-dockerfile` — multi-stage image builds
+- `github-actions-hardening` — GitHub Actions workflow review
+- `shadcn` — shadcn/ui components
+- `typesafe-ai` — TypeSafe AI units
+- `playwright-cli` — browser automation with the Playwright CLI
+
 ## Template Intent
 
 - Provide a dependable baseline for new apps with minimal setup friction.
