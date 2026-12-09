@@ -1,8 +1,17 @@
 # General
 .git
 .gitignore
+.github
+.cursor
+.agents
 .vscode
 .DS_Store
+docs
+*.md
+docker-compose.yml
+Dockerfile
+skills-lock.json
+init.sh
 
 # Node
 node_modules
