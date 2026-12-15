@@ -11,7 +11,7 @@ COPY . .
 RUN npm run build
 
 # -------- Python dependencies shared by api and platform --------
-FROM python:3.12.16-slim AS python-deps
+FROM python:3.15.3-slim AS python-deps
 
 WORKDIR /app
 
