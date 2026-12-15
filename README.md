@@ -8,7 +8,7 @@ GitHub template repository for full-stack apps deployed on the platform. Use thi
 - **Backend**: FastAPI (Python 3.12), Uvicorn
 - **Database**: MongoDB via Motor (opt-in)
 - **Deployment**: Docker → GHCR → GitOps (FluxCD) → Kubernetes
-- **CI/CD**: GitHub Actions (build on push to `main`, update gitops image tag)
+- **CI/CD**: GitHub Actions (build on push to `main`, update gitops image tag). `.github/dependabot.yml` groups weekly minor and patch bumps for actions and base images (semver majors ignored). npm and pip stay on their ranges.
 
 ---
 
