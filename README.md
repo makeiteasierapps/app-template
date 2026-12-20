@@ -8,7 +8,7 @@ GitHub template repository for full-stack apps deployed on the platform. Use thi
 - **Backend**: FastAPI (Python 3.12), Uvicorn
 - **Database**: MongoDB via Motor (opt-in)
 - **Deployment**: Docker → GHCR → GitOps (FluxCD) → Kubernetes
-- **CI/CD**: GitHub Actions (build on push to `main`, update gitops image tag). `.github/dependabot.yml` groups weekly minor and patch bumps for actions and base images (semver majors ignored). npm and pip stay on their ranges.
+- **CI/CD**: GitHub Actions (build on push to `main` or `workflow_dispatch` on `main`, update gitops image tag). `.github/dependabot.yml` groups weekly minor and patch bumps for actions and base images (semver majors ignored). npm and pip stay on their ranges.
 
 ---
 
@@ -75,7 +75,9 @@ Kubernetes runs one container: the `platform` image, listening on port 8000.
 
 ### Ongoing deploys
 
-A push to `main` builds the `platform` Dockerfile target, pushes `ghcr.io/makeiteasierapps/<app>:<full-commit-sha>` to GHCR, and updates only that image line in `gitops/apps/<app>/deployment.yaml`. Flux rolls out the new image within about a minute. Pull requests do not build the image or update gitops.
+A push to `main`, or a `workflow_dispatch` run on `main`, builds the `platform` Dockerfile target, pushes `ghcr.io/makeiteasierapps/<app>:<full-commit-sha>` to GHCR, and updates only that image line in `gitops/apps/<app>/deployment.yaml`. Flux rolls out the new image within about a minute. Pull requests do not build the image or update gitops.
+
+The first push to `main` publishes the GHCR image cleanly even before Observatory creates the gitops manifests. If `gitops/apps/<app>/deployment.yaml` is not there yet, the workflow prints a notice and skips the gitops update instead of failing. After Observatory Deploy creates that file, later pushes update the image line as usual.
 
 The same push also publishes `latest` on GHCR. The tag written to gitops is the full commit SHA.
 
