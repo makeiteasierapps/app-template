@@ -11,7 +11,7 @@ COPY . .
 RUN npm run build
 
 # -------- Python dependencies shared by api and platform --------
-FROM python:3.12.16-slim AS python-deps
+FROM python:3.15.2-slim AS python-deps
 
 WORKDIR /app
 
@@ -40,7 +40,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 # -------- Web image (Nginx serving Vite build) --------
-FROM nginx:1.31.10-alpine AS web
+FROM nginx:1.31.11-alpine AS web
 
 # Copy built frontend into Nginx default html dir
 COPY --from=web-builder /app/dist /usr/share/nginx/html
